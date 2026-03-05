@@ -1,0 +1,327 @@
+// This is your Prisma schema file for Visual Digital Media Portal
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// User profiles with role-based access
+model Profile {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String
+  password  String   // Hashed password
+  role      String   @default("USER") // "MASTER_ADMIN", "ADMIN", or "USER"
+  avatar    String?
+  phone     String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relations
+  createdTasks     Task[]          @relation("CreatedTasks")
+  notes            Note[]
+  assignedTasks    TaskAssignment[]
+  projects         Project[]       @relation("ProjectCreator")
+  projectItems     ProjectItem[]   @relation("ItemCreator")
+  mentions         Mention[]       @relation("MentionSender")
+  receivedMentions Mention[]       @relation("MentionReceiver")
+  activityLogs     ActivityLog[]   @relation("ActivityUser")
+  dailyPlans       DailyPlan[]     @relation("PlanCreator")
+  meetingNotes     MeetingNote[]   @relation("MeetingCreator")
+  executionPlans   ExecutionPlan[] @relation("ExecutionCreator")
+  
+  @@map("profiles")
+}
+
+// Tasks for project management
+model Task {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  status      String   @default("TODO") // "TODO", "IN_PROGRESS", "DONE"
+  priority    String   @default("MEDIUM") // "LOW", "MEDIUM", "HIGH"
+  dueDate     DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  creatorId   String
+  creator     Profile    @relation("CreatedTasks", fields: [creatorId], references: [id])
+  assignees   TaskAssignment[]
+  notes       TaskNote[]
+  
+  @@map("tasks")
+}
+
+// Task assignments (many-to-many)
+model TaskAssignment {
+  id        String   @id @default(cuid())
+  taskId    String
+  userId    String
+  assignedAt DateTime @default(now())
+  
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user      Profile  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([taskId, userId])
+  @@map("task_assignments")
+}
+
+// General notes
+model Note {
+  id        String   @id @default(cuid())
+  title     String
+  content   String
+  category  String   @default("general") // "general", "meeting", "idea", "important"
+  isShared  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relations
+  authorId  String
+  author    Profile  @relation(fields: [authorId], references: [id])
+  
+  @@map("notes")
+}
+
+// Task-specific notes
+model TaskNote {
+  id        String   @id @default(cuid())
+  content   String
+  createdAt DateTime @default(now())
+  
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  
+  @@map("task_notes")
+}
+
+// Calendar integrations
+model CalendarIntegration {
+  id          String   @id @default(cuid())
+  name        String
+  type        String   // "ghl", "google", "personal"
+  calendarUrl String?
+  embedCode   String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("calendar_integrations")
+}
+
+// GHL Leads
+model Lead {
+  id          String   @id @default(cuid())
+  name        String
+  email       String?
+  phone       String?
+  source      String?
+  status      String   @default("NEW") // "NEW", "CONTACTED", "QUALIFIED", "CONVERTED", "LOST"
+  notes       String?
+  ghlId       String?  // Go High Level ID
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("leads")
+}
+
+// Integration settings
+model Integration {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  apiKey      String?
+  apiSecret   String?
+  webhookUrl  String?
+  settings    String?  // JSON string for additional settings
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("integrations")
+}
+
+// WhatsApp group settings
+model WhatsAppGroup {
+  id           String   @id @default(cuid())
+  name         String
+  inviteLink   String?  // WhatsApp group invite link
+  phoneNumbers String?  // Comma-separated phone numbers for direct messages
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  
+  @@map("whatsapp_groups")
+}
+
+// Customer Projects
+model Project {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  clientName  String?
+  clientEmail String?
+  status      String   @default("ACTIVE") // "ACTIVE", "ON_HOLD", "COMPLETED", "CANCELLED"
+  startDate   DateTime?
+  endDate     DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  creatorId String
+  creator   Profile       @relation("ProjectCreator", fields: [creatorId], references: [id])
+  items     ProjectItem[]
+  
+  @@map("projects")
+}
+
+// Project Items (Plan, Idea, Content, Video Script)
+model ProjectItem {
+  id          String   @id @default(cuid())
+  type        String   // "PLAN", "IDEA", "CONTENT", "VIDEO_SCRIPT"
+  title       String
+  content     String?  // Main text content
+  status      String   @default("DRAFT") // "DRAFT", "REVIEW", "APPROVED", "PUBLISHED"
+  
+  // Additional fields
+  customLinks String?  // JSON array of links
+  notes       String?  // Additional notes
+  tags        String?  // Comma-separated tags
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  creatorId String
+  creator   Profile @relation("ItemCreator", fields: [creatorId], references: [id])
+  dailyPlans     DailyPlan[]
+  meetingNotes   MeetingNote[]
+  executionPlans ExecutionPlan[]
+  
+  @@map("project_items")
+}
+
+// Daily Plans
+model DailyPlan {
+  id          String   @id @default(cuid())
+  date        DateTime
+  title       String
+  description String?
+  status      String   @default("PENDING") // "PENDING", "IN_PROGRESS", "COMPLETED"
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  projectItemId String
+  projectItem   ProjectItem @relation(fields: [projectItemId], references: [id], onDelete: Cascade)
+  creatorId     String
+  creator       Profile     @relation("PlanCreator", fields: [creatorId], references: [id])
+  
+  @@map("daily_plans")
+}
+
+// Meeting Notes
+model MeetingNote {
+  id          String   @id @default(cuid())
+  title       String
+  content     String
+  attendees   String?  // Comma-separated attendee names
+  date        DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  projectItemId String
+  projectItem   ProjectItem @relation(fields: [projectItemId], references: [id], onDelete: Cascade)
+  creatorId     String
+  creator       Profile     @relation("MeetingCreator", fields: [creatorId], references: [id])
+  
+  @@map("meeting_notes")
+}
+
+// Execution Plans
+model ExecutionPlan {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  steps       String?  // JSON array of steps
+  status      String   @default("PLANNED") // "PLANNED", "EXECUTING", "COMPLETED"
+  progress    Int      @default(0) // 0-100 percentage
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  projectItemId String
+  projectItem   ProjectItem @relation(fields: [projectItemId], references: [id], onDelete: Cascade)
+  creatorId     String
+  creator       Profile     @relation("ExecutionCreator", fields: [creatorId], references: [id])
+  
+  @@map("execution_plans")
+}
+
+// Team Mentions
+model Mention {
+  id          String   @id @default(cuid())
+  type        String   // "NOTE", "TEXT", "LINK", "DOCUMENT"
+  title       String
+  content     String
+  isRead      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  
+  // Relations
+  senderId   String
+  sender     Profile  @relation("MentionSender", fields: [senderId], references: [id])
+  receiverId String
+  receiver   Profile  @relation("MentionReceiver", fields: [receiverId], references: [id])
+  
+  @@map("mentions")
+}
+
+// Activity Logs
+model ActivityLog {
+  id          String   @id @default(cuid())
+  action      String   // "CREATE", "UPDATE", "DELETE", "LOGIN", "LOGOUT"
+  entityType  String   // "TASK", "PROJECT", "NOTE", "PROFILE", etc.
+  entityId    String?
+  description String
+  metadata    String?  // JSON for additional data
+  createdAt   DateTime @default(now())
+  
+  // Relations
+  userId String
+  user   Profile @relation("ActivityUser", fields: [userId], references: [id])
+  
+  @@map("activity_logs")
+}
+
+// Email Templates
+model EmailTemplate {
+  id          String   @id @default(cuid())
+  name        String
+  subject     String
+  body        String
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("email_templates")
+}
+
+// Sent Emails History
+model SentEmail {
+  id          String   @id @default(cuid())
+  to          String
+  subject     String
+  body        String
+  status      String   @default("SENT") // "SENT", "FAILED", "PENDING"
+  sentAt      DateTime @default(now())
+  
+  @@map("sent_emails")
+}
